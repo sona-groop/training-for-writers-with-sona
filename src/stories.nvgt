@@ -155,6 +155,14 @@ bool read_piece(Piece@ p) {
 }
 
 bool read_lines(Piece@ p) {
+	int before = g_hold;
+	g_hold = HOLD_LISTEN;
+	bool whole = read_lines_held(p);
+	g_hold = before;
+	return whole;
+}
+
+bool read_lines_held(Piece@ p) {
 	string mark = "place." + p.key;
 	int at = saved(mark);
 	if (at >= int(p.lines.length())) at = 0;
@@ -276,7 +284,7 @@ void type_piece(Piece@ p) {
 		keep(key, i);
 		g_under = "Line " + (i + 1) + " of " + lines.length();
 		if (i + 1 < int(lines.length())) prepare(spoken(lines[i + 1]), MARSHALL);
-		marshall(spoken(lines[i]));
+		marshall(spoken(lines[i]), false);
 		read_out("Type: " + say_word(word_at(lines[i], 0)), false);
 		int c = type_line(lines[i], r, false, spoken(lines[i]));
 		if (c == LINE_LEAVE) {
@@ -285,7 +293,7 @@ void type_piece(Piece@ p) {
 			read_out("Your place is saved.");
 			return;
 		}
-		if (c == LINE_DONE) sfx("right");
+		if (c == LINE_DONE) sfx_first("right", 230);
 	}
 	keep(key, 0);
 	if (g_timed && r.good >= 40 && r.speed() <= 200) keep_best("speed.best", r.speed());

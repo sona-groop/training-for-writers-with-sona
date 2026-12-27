@@ -12,7 +12,7 @@
 , piper-tts }:
 
 let
-  version = "1.9.0";
+  version = "1.9.1";
   voices = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US";
   cristyModel = fetchurl { url = "${voices}/kristin/medium/en_US-kristin-medium.onnx"; hash = "sha256-WEmVf5Kcv3IMJY+EWGktYQP/8vDj07GcgllHS7BqGNQ="; };
   cristyConfig = fetchurl { url = "${voices}/kristin/medium/en_US-kristin-medium.onnx.json"; hash = "sha256-VoFCbUrq0iGV3nBTHu7t20ZJPPr/xXZLLqPbc0KLZRw="; };
@@ -26,7 +26,7 @@ in stdenv.mkDerivation {
   inherit version;
   src = if bundle != null then bundle else fetchurl {
     url = "https://github.com/sona-groop/training-for-writers-with-sona/releases/download/v${version}/TrainingForWritersWithSona-Linux.tar.gz";
-    hash = "sha256-LZi6HVYEnVLMWfl3Mu0NTOBxWl47fP0LJoj9n7q78tI=";
+    hash = "sha256-cxs4kFuNv1PkGZFKkyM3SMNf92NLLbPCGv13A/PaZDo=";
   };
   sourceRoot = ".";
   nativeBuildInputs = [ makeWrapper ];
@@ -40,6 +40,7 @@ in stdenv.mkDerivation {
     chmod +x $out/share/training-for-writers-with-sona/TrainingForWritersWithSona
     makeWrapper $out/share/training-for-writers-with-sona/TrainingForWritersWithSona $out/bin/training-for-writers-with-sona \
       --chdir $out/share/training-for-writers-with-sona \
+      --set-default PULSE_LATENCY_MSEC 80 \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath libs} \
       --suffix PATH : ${lib.makeBinPath [ espeak-ng ]}
     install -m644 ${./training-for-writers-with-sona.desktop} $out/share/applications/training-for-writers-with-sona.desktop

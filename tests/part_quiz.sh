@@ -4,7 +4,7 @@ heard "Main menu"; pick "Sentence lessons"; heard "6 kinds"; pick "Compound sent
 heard "Lesson 1"; heard "joins two complete thoughts"; k Return
 heard "Sentence 1. I ran"; sleep 0.2; type_it "I ran, and she walked."
 heard "Sentence 2. The sun set"; sleep 0.2; k F3; heard "Number 1: a comma" 15; type_it "The sun set, and the moon rose."
-heard "time for the quiz"; sed -n ${FROM}p "$SAID" | grep -q "a minute" && { echo "timed without asking"; fail=1; }; k Return
+heard "time for the quiz" 25; sed -n ${FROM}p "$SAID" | grep -q "a minute" && { echo "timed without asking"; fail=1; }; k Return
 answer() { # the right choice for a question
   case "$1" in
     *"What kind"*"and she walked"*) echo "compound sentence";;

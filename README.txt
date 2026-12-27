@@ -81,7 +81,8 @@ F4: say what you have typed so far.
 F5: spell the word.
 F6: your time and speed, if you chose to be timed.
 Escape: pause, skip the line, or leave the lesson.
-Any key stops the talking.
+In a lesson, Charlotte and James finish what they say while you type. Enter
+stops the voice. In menus, any key stops the talking.
 
 Sign in and save progress
 -------------------------

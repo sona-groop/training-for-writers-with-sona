@@ -37,6 +37,17 @@ int g_tts_cristy = -1;
 int g_tts_marshall = -1;
 int[] g_wait_who;            // lines waiting to be said
 string[] g_wait_text;
+int[] g_wait_kind;           // 0: a line that is always said; otherwise a prompt
+const int PROMPT_WORD = 1;   // the next word to type
+const int PROMPT_HELP = 2;   // the key to press after a wrong one
+uint64 g_voice_after = 0;    // the voice waits for a sound until then
+
+// Inside a lesson the voices finish what they say, whatever is typed.
+// Only Enter, Escape, the F keys and the arrows stop them (and Space, where it goes on).
+const int HOLD_NONE = 0;
+const int HOLD_LISTEN = 1;   // listening: Space goes on
+const int HOLD_TYPING = 2;   // typing a line: Space is a letter
+int g_hold = HOLD_NONE;
 string g_last_line;          // for tests and for repeating
 
 int other_voice(int who) { return who == CRISTY ? MARSHALL : CRISTY; }
@@ -58,7 +69,7 @@ bool voice_talking() {
 	return @g_voice_sound != null && g_voice_sound.playing;
 }
 
-bool voice_busy() { return voice_talking() || g_wait_text.length() > 0; }
+bool voice_busy() { return voice_talking() || g_wait_text.length() > 0 || ticks() < g_voice_after; }
 
 void hush() {
 	if (@g_voice_sound != null) {
@@ -67,6 +78,8 @@ void hush() {
 	}
 	g_wait_who.resize(0);
 	g_wait_text.resize(0);
+	g_wait_kind.resize(0);
+	g_voice_after = 0;
 	g_talking_who = 0;
 }
 
@@ -77,10 +90,30 @@ void talk(const string&in text, int who, bool interrupt = true) {
 	else if (g_voices_on && voice_busy()) {
 		g_wait_who.insert_last(who);
 		g_wait_text.insert_last(text);
+		g_wait_kind.insert_last(0);
 		prepare(text, who);
 		return;
 	}
 	talk_now(text, who, interrupt);
+}
+
+// Takes waiting prompts away. kind 0: all of them.
+void drop_prompts(int kind = 0) {
+	for (int i = int(g_wait_kind.length()) - 1; i >= 0; i--) {
+		if (g_wait_kind[i] == 0 || (kind != 0 && g_wait_kind[i] != kind)) continue;
+		g_wait_who.remove_at(i);
+		g_wait_text.remove_at(i);
+		g_wait_kind.remove_at(i);
+	}
+}
+
+// Says a prompt without cutting off the voice. Only the newest one of a kind
+// waits, so the voice never falls behind the typing.
+void prompt(const string&in text, int kind) {
+	drop_prompts(kind);
+	bool waits = g_voices_on && voice_busy();
+	talk(text, g_reader, !waits);
+	if (waits) g_wait_kind[g_wait_kind.length() - 1] = kind;
 }
 
 void talk_now(const string&in text, int who, bool interrupt) {
@@ -116,9 +149,16 @@ bool is_modifier(int k) {
 	return k == KEY_LSHIFT || k == KEY_RSHIFT || k == KEY_LCTRL || k == KEY_RCTRL || k == KEY_LALT || k == KEY_RALT || k == KEY_CAPSLOCK;
 }
 
+bool stops_voice(int k) {
+	if (g_hold == HOLD_NONE) return !is_modifier(k);
+	if (k == KEY_SPACE) return g_hold == HOLD_LISTEN;
+	if (k >= KEY_F1 && k <= KEY_F12) return true;
+	return k == KEY_RETURN || k == KEY_NUMPAD_ENTER || k == KEY_ESCAPE || k == KEY_AC_BACK || k == KEY_LEFT || k == KEY_RIGHT || k == KEY_UP || k == KEY_DOWN;
+}
+
 bool new_key_down() {
 	int[]@ now = keys_down();
-	for (uint i = 0; i < now.length(); i++) if (!is_modifier(now[i]) && g_prev_down.find(now[i]) < 0) return true;
+	for (uint i = 0; i < now.length(); i++) if (stops_voice(now[i]) && g_prev_down.find(now[i]) < 0) return true;
 	return false;
 }
 
@@ -129,7 +169,7 @@ void voice_step() {
 		hush();
 		return;
 	}
-	if (voice_talking()) return;
+	if (voice_talking() || ticks() < g_voice_after) return;
 	if (g_wait_text.length() == 0) {
 		g_talking_who = 0;
 		return;
@@ -138,6 +178,7 @@ void voice_step() {
 	string text = g_wait_text[0];
 	g_wait_who.remove_at(0);
 	g_wait_text.remove_at(0);
+	g_wait_kind.remove_at(0);
 	talk_now(text, who, false);
 }
 

@@ -41,33 +41,48 @@ onnxruntime.SessionOptions = gentle_options
 
 # Charlotte speaks a little quicker and brighter, James a little slower.
 LENGTH = {"cristy": 0.95, "marshall": 1.02}
-LOCK = threading.Lock()
+LOCK = threading.Lock()     # one line is made at a time
+COUNT = threading.Lock()    # for the short lists below
 KEEP = 60           # finished lines kept in memory
 ready = collections.OrderedDict()
 todo = collections.deque(maxlen=30)
 wake = threading.Event()
+waiting = [0]       # lines the learner waits for now; they go before lines made ahead
 
 
 def speak(voices, who, speed, text):
     """The line as a WAV file, from memory if it was made before."""
     key = (who, speed, text)
+    wav = made(key)       # a finished line never waits for one that is being made
+    if wav:
+        return wav
     with LOCK:
-        if key in ready:
-            ready.move_to_end(key)
-            return ready[key]
+        wav = made(key)
+        if wav:
+            return wav
         out = io.BytesIO()
         with wave.open(out, "wb") as w:
             voices[who].synthesize_wav(text, w, syn_config=SynthesisConfig(
                 length_scale=LENGTH[who] * 100.0 / speed, noise_scale=0.6, noise_w_scale=0.8))
-        ready[key] = out.getvalue()
-        while len(ready) > KEEP:
-            ready.popitem(last=False)
-        return ready[key]
+        with COUNT:
+            ready[key] = out.getvalue()
+            while len(ready) > KEEP:
+                ready.popitem(last=False)
+            return ready[key]
+
+
+def made(key):
+    with COUNT:
+        if key in ready:
+            ready.move_to_end(key)
+        return ready.get(key)
 
 
 def main():
     if len(sys.argv) != 4:
         sys.exit("usage: training-for-writers-with-sona-voices PORT_FILE|--check CRISTY_MODEL MARSHALL_MODEL")
+    # Making voices must never take time from playing them, or from the screen reader.
+    os.nice(5)
     voices = {"cristy": PiperVoice.load(sys.argv[2]), "marshall": PiperVoice.load(sys.argv[3])}
     if sys.argv[1] == "--check":
         for who in voices:
@@ -103,16 +118,25 @@ def main():
                 wake.set()
                 self.reply(200, b"ok")
                 return
+            with COUNT:
+                waiting[0] += 1
             try:
-                self.reply(200, speak(voices, who, speed, text), "audio/wav")
+                wav = speak(voices, who, speed, text)
             except Exception:  # noqa: BLE001 - the program falls back to eSpeak
                 self.reply(500, b"")
+                return
+            finally:
+                with COUNT:
+                    waiting[0] -= 1
+            self.reply(200, wav, "audio/wav")
 
     def worker():
         while True:
             wake.wait()
             wake.clear()
             while todo:
+                while waiting[0]:
+                    time.sleep(0.005)
                 try:
                     speak(voices, *todo.popleft())
                 except Exception:  # noqa: BLE001 - it is made again when it is needed

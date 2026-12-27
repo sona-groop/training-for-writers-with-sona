@@ -1,7 +1,7 @@
 // Training For Writers: lessons, menus and games.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3). AGPL-3.0 or later.
 
-const string VERSION = "1.9.0";
+const string VERSION = "1.9.1";
 const string APP_NAME = "Training For Writers";
 
 #include "lesson_data.nvgt"
@@ -27,15 +27,14 @@ bool do_keyboard(int n, Result& r, string&out keys, string[]&out drills) {
 	for (uint i = 4; i < f.length(); i++) lines.insert_last(f[i]);
 	drills = lines;
 	cristy(f[1], false);
+	if (!by_key) prepare(line_intro(lines, 0), MARSHALL);
 	if (n == 1) cristy(typing_keys_help(), false);
 	if (!wait_talk()) return false;
 	for (uint i = 0; i < lines.length(); i++) {
-		string say = by_key ? "" : lines[i] + ". ";
-		string first = by_key ? "" : (lines[i].find(" ") >= 0 ? say_word(word_at(lines[i], 0)) : say_line(lines[i]));
 		g_under = "Line " + (i + 1) + " of " + lines.length();
 		if (by_key) {
-			if (i == 0) marshall("Line 1 of " + lines.length() + ". Type each key when I say it.");
-			else marshall("Line " + (i + 1) + ".");
+			if (i == 0) marshall("Line 1 of " + lines.length() + ". Type each key when I say it.", false);
+			else marshall("Line " + (i + 1) + ".", false);
 			if (!wait_talk(lines[i])) {
 				int p = pause_menu();
 				if (p == LINE_LEAVE) return false;
@@ -45,12 +44,26 @@ bool do_keyboard(int n, Result& r, string&out keys, string[]&out drills) {
 				}
 			}
 			say_key(lines[i].substr(0, 1));
-		} else marshall("Line " + (i + 1) + ". " + say + "Type: " + first);
+		} else {
+			marshall(line_intro(lines, i), false);
+			if (i + 1 < lines.length()) prepare(line_intro(lines, i + 1), MARSHALL);
+		}
 		int c = type_line(lines[i], r, by_key, by_key ? spell_out(lines[i]) : say_line(lines[i]));
 		if (c == LINE_LEAVE) return false;
-		if (c == LINE_DONE) sfx("right");
+		if (c == LINE_DONE) sfx_first("right", 230);
 	}
 	return true;
+}
+
+// What James says before a line of words is typed.
+string line_intro(const string[]&in lines, uint i) {
+	string l = lines[i];
+	return "Line " + (i + 1) + ". " + l + ". Type: " + (l.find(" ") >= 0 ? say_word(word_at(l, 0)) : say_line(l));
+}
+
+// What Charlotte says before a word is spelled.
+string word_line(const string[]&in w, const string[]&in u, uint i) {
+	return w[i] + ". " + u[i] + " " + w[i] + ". " + spell_out(w[i]);
 }
 
 bool do_spelling(int n, Result& r, string[]&out words, string[]&out uses) {
@@ -64,26 +77,40 @@ bool do_spelling(int n, Result& r, string[]&out words, string[]&out uses) {
 	words = w;
 	uses = u;
 	cristy(f[1] + " There are 10 words. I will spell each word, and you type it.", false);
+	prepare("Word 1. " + word_line(w, u, 0), CRISTY);
 	if (!wait_talk()) return false;
 	for (uint i = 0; i < w.length(); i++) {
-		string line = w[i] + ". " + u[i] + " " + w[i] + ". " + spell_out(w[i]);
-		if (i + 1 < w.length()) prepare("Word " + (i + 2) + ". " + w[i + 1] + ". " + u[i + 1] + " " + w[i + 1] + ". " + spell_out(w[i + 1]), CRISTY);
+		string line = word_line(w, u, i);
+		if (i + 1 < w.length()) prepare("Word " + (i + 2) + ". " + word_line(w, u, i + 1), CRISTY);
 		g_under = "Word " + (i + 1) + " of 10. " + u[i];
-		cristy("Word " + (i + 1) + ". " + line);
+		cristy("Word " + (i + 1) + ". " + line, false);
 		int c = type_line(w[i], r, false, line);
 		if (c == LINE_LEAVE) return false;
-		if (c == LINE_DONE) sfx("right");
+		if (c == LINE_DONE) sfx_first("right", 230);
 	}
 	return true;
 }
 
+string type_now(Sentence@ s) { return "Now type it. " + say_word(word_at(s.text, 0)); }
+
+// Everything that is said before the sentence is typed.
+void prepare_sentence(Sentence@ s, int i) {
+	prepare("Sentence " + (i + 1) + ". " + s.text, MARSHALL);
+	if (g_explain) {
+		string[]@ lines = explain_lines(s);
+		for (uint l = 0; l < lines.length(); l++) prepare(lines[l], MARSHALL);
+	}
+	prepare(type_now(s), g_reader);
+}
+
 bool do_sentences(Course@ c, int n, Result& r) {
 	cristy(sentence_tip(c.id, n), false);
+	for (int i = 0; i < 2; i++) prepare_sentence(lesson_sentence(c.id, n, i), i);
 	if (!wait_talk()) return false;
 	for (int i = 0; i < 2; i++) {
 		Sentence@ s = lesson_sentence(c.id, n, i);
 		g_under = "Sentence " + (i + 1) + " of 2";
-		marshall("Sentence " + (i + 1) + ". " + s.text);
+		marshall("Sentence " + (i + 1) + ". " + s.text, false);
 		if (g_explain) {
 			explain(s, false);
 			if (!wait_talk(s.text)) {
@@ -95,10 +122,10 @@ bool do_sentences(Course@ c, int n, Result& r) {
 				}
 			}
 		} else marshall("It has " + plural(s.marks.length(), "punctuation mark") + ". Press F3 to hear about " + (s.marks.length() == 1 ? "it." : "them."), false);
-		read_out("Now type it. " + say_word(word_at(s.text, 0)), !voice_busy());
+		read_out(type_now(s), false);
 		int k = type_line(s.text, r, false, s.text, s);
 		if (k == LINE_LEAVE) return false;
-		if (k == LINE_DONE) sfx("right");
+		if (k == LINE_DONE) sfx_first("right", 230);
 	}
 	return true;
 }
@@ -111,15 +138,15 @@ bool do_lesson(Course@ c, int n) {
 	string[] a, b;
 	g_title = c.name + ", lesson " + n;
 	g_under = lesson_title(c, n);
-	sfx("game_start");
 	hush();
-	cristy("Lesson " + n + (c.sentences() ? ". " : ". " + lesson_title(c, n) + ". "));
+	sfx_first("game_start", 1650);
+	cristy("Lesson " + n + (c.sentences() ? ". " : ". " + lesson_title(c, n) + ". "), false);
 	bool ok = c.id == "keyboard" ? do_keyboard(n, r, keys, a) : (c.id == "spelling" ? do_spelling(n, r, a, b) : do_sentences(c, n, r));
 	if (!ok) {
 		read_out("You left the lesson.");
 		return false;
 	}
-	marshall("Well done! " + r.words() + " Now it is time for the quiz. There are 5 questions.");
+	marshall("Well done! " + r.words() + " Now it is time for the quiz. There are 5 questions.", false);
 	g_under = "Quiz time";
 	if (!wait_talk()) if (ask_yes("Leave the lesson without the quiz?")) return false;
 	if (c.id == "keyboard") keyboard_quiz(q, n, keys, a);
@@ -276,12 +303,12 @@ void speed_test() {
 	string[]@ pool = SIMPLE_DATA;
 	while (r.time < 60000) {
 		string line = pool[random(0, 199)].split("\t")[0];
-		marshall(line);
+		marshall(line, false);
 		uint64 before = r.time;
 		// The clock runs only while you type, so listening does not cost time.
 		int c = type_timed(line, r, 60000 - before);
 		if (c == LINE_LEAVE) return;
-		if (r.time < 60000) sfx("right");
+		if (r.time < 60000) sfx_first("right", 230);
 	}
 	sfx("time_up");
 	int w = r.speed();
@@ -298,6 +325,15 @@ void speed_test() {
 
 // Like type_line, but it ends when the typing time is used up.
 int type_timed(const string&in line, Result& r, uint64 left) {
+	int before = g_hold;
+	g_hold = HOLD_TYPING;
+	int end = type_timed_held(line, r, left);
+	g_hold = before;
+	drop_prompts();
+	return end;
+}
+
+int type_timed_held(const string&in line, Result& r, uint64 left) {
 	int pos = 0;
 	uint64 began = 0;
 	uint64 used = 0;
@@ -315,14 +351,15 @@ int type_timed(const string&in line, Result& r, uint64 left) {
 				r.good++;
 				pos++;
 				missed = false;
-				hush();
-				if (g_echo_keys) say_key(c);
+				drop_prompts(PROMPT_HELP);
+				if (g_echo_keys) echo_key(c);
 			} else {
 				r.wrong++;
 				if (!missed) r.slips++;
 				missed = true;
 				sfx("wrong");
-				say_key(line.substr(pos, 1));
+				if (voice_busy()) prompt("Type " + key_name(line.substr(pos, 1)) + ".", PROMPT_HELP);
+				else say_key(line.substr(pos, 1));
 			}
 		}
 		if (began > 0 && used + ticks() - began >= left) break;

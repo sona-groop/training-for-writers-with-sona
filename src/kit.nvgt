@@ -15,6 +15,13 @@ void sfx(const string&in name, float volume = -8) {
 	g_sfx.insert_last(s);
 }
 
+// A sound that the voice waits for, so it does not cover the first words.
+void sfx_first(const string&in name, int ms) {
+	if (!g_sounds_on) return;
+	sfx(name);
+	if (g_voices_on) g_voice_after = ticks() + ms;
+}
+
 // One small step. Every waiting place in the program goes through here.
 void step() {
 	wait(5);
@@ -38,6 +45,14 @@ string g_under;
 // Waits until the talking is over. Enter or Space goes on at once.
 // Returns false for Escape.
 bool wait_talk(const string&in show = "", int pos = 0) {
+	int before = g_hold;
+	g_hold = HOLD_LISTEN;
+	bool on = wait_talk_held(show, pos);
+	g_hold = before;
+	return on;
+}
+
+bool wait_talk_held(const string&in show, int pos) {
 	get_characters();
 	while (true) {
 		step();
@@ -102,6 +117,14 @@ class Menu {
 
 	// Returns the id of the chosen item, or "" for Escape.
 	string run() {
+		int before = g_hold;
+		g_hold = HOLD_NONE;
+		string id = choose();
+		g_hold = before;
+		return id;
+	}
+
+	string choose() {
 		int who = voice == 0 ? g_reader : voice;
 		clear_keys();
 		talk(intro, who, !voice_busy());

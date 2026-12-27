@@ -104,18 +104,38 @@ int pause_menu() {
 }
 
 string typing_keys_help() {
-	return "F1 says the line again. F2 tells where the next key is. F3 explains the punctuation. F4 says what you have typed. F5 spells the word. " + (g_timed ? "F6 tells your time. " : "") + "Escape pauses.";
+	return "F1 says the line again. F2 tells where the next key is. F3 explains the punctuation. F4 says what you have typed. F5 spells the word. " + (g_timed ? "F6 tells your time. " : "") + "Enter stops the voice. Escape pauses.";
+}
+
+// Says the key that was typed, or only ticks while the voice is talking.
+void echo_key(const string&in c) {
+	if (voice_busy()) sfx("tick", -22);
+	else say_key(c);
 }
 
 // The learner types the line. A wrong key buzzes and does not count; the right
 // key goes on. The clock stops while a help key is answered, until the next letter.
 // by_key: the voice names each next key, for new keys.
+// Typing does not cut off the voices: they finish, and prompts wait for them.
 int type_line(const string&in line, Result& r, bool by_key, const string&in say_again, Sentence@ s = null, uint64 stop_at = 0) {
+	int before = g_hold;
+	g_hold = HOLD_TYPING;
+	int end = type_line_held(line, r, by_key, say_again, s, stop_at);
+	g_hold = before;
+	drop_prompts();
+	return end;
+}
+
+int type_line_held(const string&in line, Result& r, bool by_key, const string&in say_again, Sentence@ s, uint64 stop_at) {
 	int pos = 0;
 	int misses = 0;
 	uint64 began = 0;
 	int n = line.length();
 	get_characters();
+	if (!by_key && g_next_word) {
+		int second = int(word_at(line, 0).length()) + 1;
+		if (second < n) prepare(say_word(word_at(line, second)), g_reader);
+	}
 	while (pos < n) {
 		step();
 		string ch = get_characters();
@@ -128,9 +148,10 @@ int type_line(const string&in line, Result& r, bool by_key, const string&in say_
 				r.good++;
 				misses = 0;
 				pos++;
-				hush();
+				if (by_key) hush();
+				else drop_prompts(PROMPT_HELP);
 				if (pos >= n) {
-					if (g_echo_keys && !by_key) say_key(c);
+					if (g_echo_keys && !by_key) echo_key(c);
 					break;
 				}
 				if (by_key) {
@@ -138,18 +159,19 @@ int type_line(const string&in line, Result& r, bool by_key, const string&in say_
 					say_key(line.substr(pos, 1));
 				} else if (c == " " && g_next_word) {
 					string w = word_at(line, pos);
-					read_out(say_word(w));
+					prompt(say_word(w), PROMPT_WORD);
 					// Get the word after it ready.
 					int next = pos + int(w.length()) + 1;
 					if (next < n) prepare(say_word(word_at(line, next)), g_reader);
-				} else if (g_echo_keys) say_key(c);
+				} else if (g_echo_keys) echo_key(c);
 			} else {
 				r.wrong++;
 				misses++;
 				if (misses == 1) r.slips++;
-				hush();
+				if (by_key) hush();
 				sfx("wrong");
-				if (misses >= 3) read_out("Try " + key_help(want), true);
+				if (misses >= 3) prompt("Try " + key_help(want), PROMPT_HELP);
+				else if (voice_busy()) prompt("Type " + key_name(want) + ".", PROMPT_HELP);
 				else say_key(want);
 			}
 		}
@@ -195,12 +217,18 @@ int type_line(const string&in line, Result& r, bool by_key, const string&in say_
 
 // Tells every punctuation mark of the sentence: what, where, and why.
 void explain(Sentence@ s, bool interrupt) {
+	string[]@ lines = explain_lines(s);
+	for (uint i = 0; i < lines.length(); i++) marshall(lines[i], i == 0 && interrupt);
+}
+
+string[]@ explain_lines(Sentence@ s) {
 	int n = s.marks.length();
-	marshall("This sentence has " + plural(n, "punctuation mark") + ". It begins with " + (s.marks[0].at == 0 ? "a quotation mark" : "a capital letter") + ".", interrupt);
+	string[] lines = {"This sentence has " + plural(n, "punctuation mark") + ". It begins with " + (s.marks[0].at == 0 ? "a quotation mark" : "a capital letter") + "."};
 	for (int i = 0; i < n; i++) {
 		Mark@ m = s.marks[i];
-		marshall((n == 1 ? "The mark is" : "Number " + (i + 1) + ":") + " " + an(m.name) + " " + m.where + ". " + m.why, false);
+		lines.insert_last((n == 1 ? "The mark is" : "Number " + (i + 1) + ":") + " " + an(m.name) + " " + m.where + ". " + m.why);
 	}
+	return lines;
 }
 
 string an(const string&in w) {
