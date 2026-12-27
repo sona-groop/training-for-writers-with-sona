@@ -58,7 +58,7 @@ bool wait_talk_held(const string&in show, int pos) {
 		step();
 		if (escape_key()) return false;
 		if (enter_key() || key_pressed(KEY_SPACE)) break;
-		if (!voice_busy() && !(@g_key_sound != null && g_key_sound.playing)) break;
+		if (!voice_busy() && !key_talking()) break;
 		draw_typing(g_title, g_under, show, pos, !show.empty());
 	}
 	get_characters();
@@ -72,6 +72,7 @@ void answer_sound(const string&in name) {
 	if (@g_key_sound != null) {  // the name of the last key would cover it
 		g_key_sound.close();
 		@g_key_sound = null;
+		g_key_wait = "";
 	}
 	sfx("answer_" + name, 0);
 	timer t;

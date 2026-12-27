@@ -19,13 +19,18 @@ import numpy as np
 
 from piper import PiperVoice, SynthesisConfig
 
+# A letter alone needs the exclamation point: Charlotte babbles for two seconds
+# when she is asked to say "F." or "M.". A clear K at the start (as in comma)
+# also needs LEAD. Listen to every recording after making them, or turn it into
+# text with Whisper: play the clip three times in a row, with short pauses.
+DIGITS = ("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine")
 LEAD = "Oh, "  # Charlotte says a clear K only after another word, so this is said first and cut off
 MARKS = {" ": "Space.", ".": "Period.", ",": "Comma.", "?": "Question mark.", "!": "Exclamation point.",
          ";": "Semicolon.", ":": "Colon.", "'": "Apostrophe.", '"': "Quotation mark.", "-": "Hyphen.",
          "(": "Left parenthesis.", ")": "Right parenthesis.", "/": "Slash."}
 
 
-def cut_lead(wav):
+def cut_lead(wav, least=68):
     """The sound without the word in LEAD, or None if there was no clear pause."""
     with wave.open(io.BytesIO(wav)) as r:
         rate, data = r.getframerate(), np.frombuffer(r.readframes(r.getnframes()), dtype=np.int16)
@@ -40,7 +45,7 @@ def cut_lead(wav):
         return None
     while not loud[at]:
         at += 1
-    if end - at < 68:
+    if end - at < least:
         return None
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
@@ -50,23 +55,25 @@ def cut_lead(wav):
 
 
 def main():
-    for who, model, length in (("cristy", sys.argv[1], 0.95), ("marshall", sys.argv[2], 0.9)):
+    for who, model, length in (("cristy", sys.argv[1], 1.0), ("marshall", sys.argv[2], 1.3)):
         voice = PiperVoice.load(model)
         folder = os.path.join(sys.argv[3], "keys_" + who)
         os.makedirs(folder, exist_ok=True)
         names = dict(MARKS)
+        if who == "cristy":
+            names[","] = LEAD + "comma."
         for i in range(26):
-            names[chr(97 + i)] = chr(65 + i) + "."
+            names[chr(97 + i)] = chr(65 + i) + "!"
             names[chr(65 + i)] = (LEAD + "capital " if who == "cristy" else "Capital ") + chr(65 + i) + "."
         for d in "0123456789":
-            names[d] = d + "."
+            names[d] = DIGITS[int(d)] + "!"
         for c, text in names.items():
             # The voice is a little different each time, so try until the cut is clean.
             for turn in range(40):
                 out = io.BytesIO()
                 with wave.open(out, "wb") as w:
-                    voice.synthesize_wav(text, w, syn_config=SynthesisConfig(length_scale=length, noise_scale=0.6, noise_w_scale=0.6))
-                sound = cut_lead(out.getvalue()) if text.startswith(LEAD) else out.getvalue()
+                    voice.synthesize_wav(text, w, syn_config=SynthesisConfig(length_scale=length if len(text) < 7 else 0.95, noise_scale=0.6, noise_w_scale=0.6))
+                sound = cut_lead(out.getvalue(), 40 if "comma" in text else 68) if text.startswith(LEAD) else out.getvalue()
                 if sound:
                     break
             else:
@@ -74,7 +81,7 @@ def main():
             path = os.path.join(folder, "k%d.wav" % ord(c))
             # Cut the quiet before and after, even out the loudness, and fade the ends.
             subprocess.run(["sox", "-t", "wav", "-", "-b", "24", "-r", "48000", "-c", "2", path, "silence", "1", "0.002", "0.05%",
-                            "reverse", "silence", "1", "0.01", "0.6%", "pad", "0.03", "reverse", "norm", "-3", "fade", "0.004"],
+                            "reverse", "silence", "1", "0.01", "0.25%" if who == "marshall" else "0.6%", "pad", "0.03", "reverse", "norm", "-3", "fade", "0.004"],
                            input=sound, check=True)
         print(who, len(names), "keys")
 

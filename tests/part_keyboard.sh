@@ -19,3 +19,11 @@ done
 heard "You got 5 of 5 right"; heard "What would you like to do next"
 grep -q "quiz.keyboard.1=6" "$D"/learners/Tester/progress.txt || { echo "progress not saved"; fail=1; }
 pick "Go on to lesson 2"; heard "Lesson 2"
+
+# No single key name is much longer than the others: a voice that babbles would be (Charlotte's F was 2 seconds long).
+python3 - "$HERE/sounds" <<'PY' || fail=1
+import glob, sys, wave
+bad = [f for f in glob.glob(sys.argv[1] + "/keys_*/k[0-9]*.wav") if wave.open(f).getnframes() > 48000 * 1.5]
+print("too long, listen to:", bad) if bad else None
+sys.exit(bool(bad))
+PY

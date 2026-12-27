@@ -15,6 +15,7 @@
 import collections
 import io
 import os
+import re
 import sys
 import threading
 import time
@@ -50,6 +51,47 @@ wake = threading.Event()
 waiting = [0]       # lines the learner waits for now; they go before lines made ahead
 
 
+# Charlotte babbles, sometimes for seconds, when a letter or a word stands alone:
+# "F.", "privilege", or the first piece of "F. It is on the home row." Tested on
+# 86 words: 38 went wrong with nothing at the end, 5 with a period, and none with
+# an exclamation point, which sounds just as calm. So short pieces get that.
+NOT_AN_END = {"mr.", "mrs.", "ms.", "dr.", "st.", "a.m.", "p.m.", "u.s.", "no."}
+AFTER_A_KEY = ("It ", "Hold ", "Press ", "Use ")
+
+
+def tidy(text):
+    pieces = re.split(r"(?<=[.!?])\s+", text.strip())
+    for i, p in enumerate(pieces):
+        last = i == len(pieces) - 1
+        if last and p[-1:].isalnum():
+            p += "."
+        if p.endswith(".") and not p.endswith("..") and len(p.split()) <= 3 and p.split()[-1].lower() not in NOT_AN_END:
+            # "W. B. Yeats" is a name; "W. It is on the top row" is a key.
+            initial = len(p.split()[-1]) == 2 and p[-2].isupper() and not last and not pieces[i + 1].startswith(AFTER_A_KEY)
+            if not initial:
+                p = p[:-1] + "!"
+        pieces[i] = p
+    return " ".join(pieces)
+
+
+def make(voice, length, text):
+    """A new recording. Short lines that come out much too long are made again."""
+    text = tidy(text)
+    best = None
+    for _ in range(4):
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            voice.synthesize_wav(text, w, syn_config=SynthesisConfig(
+                length_scale=length, noise_scale=0.6, noise_w_scale=0.8))
+        wav = out.getvalue()
+        if best is None or len(wav) < len(best):
+            best = wav
+        seconds = len(best) / 44100 / length
+        if len(text) > 25 or seconds < 0.75 + 0.085 * len(text):
+            break
+    return best
+
+
 def speak(voices, who, speed, text):
     """The line as a WAV file, from memory if it was made before."""
     key = (who, speed, text)
@@ -60,12 +102,9 @@ def speak(voices, who, speed, text):
         wav = made(key)
         if wav:
             return wav
-        out = io.BytesIO()
-        with wave.open(out, "wb") as w:
-            voices[who].synthesize_wav(text, w, syn_config=SynthesisConfig(
-                length_scale=LENGTH[who] * 100.0 / speed, noise_scale=0.6, noise_w_scale=0.8))
+        wav = make(voices[who], LENGTH[who] * 100.0 / speed, text)
         with COUNT:
-            ready[key] = out.getvalue()
+            ready[key] = wav
             while len(ready) > KEEP:
                 ready.popitem(last=False)
             return ready[key]

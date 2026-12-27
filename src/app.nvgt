@@ -1,7 +1,7 @@
 // Training For Writers: lessons, menus and games.
 // Copyright (C) 2026 Carol and Josh (jhdrummer3). AGPL-3.0 or later.
 
-const string VERSION = "1.9.1";
+const string VERSION = "1.9.2";
 const string APP_NAME = "Training For Writers";
 
 #include "lesson_data.nvgt"

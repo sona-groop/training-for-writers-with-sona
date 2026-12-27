@@ -32,6 +32,7 @@ uint64 g_piper_started = 0;
 bool g_piper_failed = false;
 sound@ g_voice_sound = null;
 sound@ g_key_sound = null;
+string g_key_wait;           // the key to name when the one before is finished
 tts_voice@ g_tts = null;
 int g_tts_cristy = -1;
 int g_tts_marshall = -1;
@@ -69,6 +70,11 @@ bool voice_talking() {
 	return @g_voice_sound != null && g_voice_sound.playing;
 }
 
+// A key is being named, from a recording.
+bool key_talking() {
+	return !g_key_wait.empty() || (@g_key_sound != null && g_key_sound.playing);
+}
+
 bool voice_busy() { return voice_talking() || g_wait_text.length() > 0 || ticks() < g_voice_after; }
 
 void hush() {
@@ -80,6 +86,7 @@ void hush() {
 	g_wait_text.resize(0);
 	g_wait_kind.resize(0);
 	g_voice_after = 0;
+	g_key_wait = "";
 	g_talking_who = 0;
 }
 
@@ -87,7 +94,7 @@ void hush() {
 void talk(const string&in text, int who, bool interrupt = true) {
 	if (text.empty()) return;
 	if (interrupt) hush();
-	else if (g_voices_on && voice_busy()) {
+	else if (g_voices_on && (voice_busy() || key_talking())) {
 		g_wait_who.insert_last(who);
 		g_wait_text.insert_last(text);
 		g_wait_kind.insert_last(0);
@@ -111,7 +118,7 @@ void drop_prompts(int kind = 0) {
 // waits, so the voice never falls behind the typing.
 void prompt(const string&in text, int kind) {
 	drop_prompts(kind);
-	bool waits = g_voices_on && voice_busy();
+	bool waits = g_voices_on && (voice_busy() || key_talking());
 	talk(text, g_reader, !waits);
 	if (waits) g_wait_kind[g_wait_kind.length() - 1] = kind;
 }
@@ -169,7 +176,12 @@ void voice_step() {
 		hush();
 		return;
 	}
-	if (voice_talking() || ticks() < g_voice_after) return;
+	if (!g_key_wait.empty() && !(@g_key_sound != null && g_key_sound.playing)) {
+		string c = g_key_wait;
+		g_key_wait = "";
+		play_key(c);
+	}
+	if (voice_talking() || key_talking() || ticks() < g_voice_after) return;
 	if (g_wait_text.length() == 0) {
 		g_talking_who = 0;
 		return;
@@ -203,9 +215,15 @@ string key_name(const string&in c) {
 	return c;
 }
 
-// Says one key at once, from a recording.
+// Says one key, from a recording. The name before it is never cut off: this one
+// waits for it. Only the newest waits, so fast typing does not fall behind.
 void say_key(const string&in c) {
 	test_log("Key: " + key_name(c));
+	if (g_voices_on && @g_key_sound != null && g_key_sound.playing) g_key_wait = c;
+	else play_key(c);
+}
+
+void play_key(const string&in c) {
 	if (g_voices_on && !c.empty()) {
 		string path = "sounds/keys_" + (g_reader == CRISTY ? "cristy" : "marshall") + "/k" + character_to_ascii(c) + ".wav";
 		sound s;
